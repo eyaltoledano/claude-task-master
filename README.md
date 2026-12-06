@@ -354,6 +354,18 @@ claude mcp add task-master-ai --scope user \
 - **Complex workflows**: Use `"all"` mode or custom selection
 - **Backward compatibility**: If not specified, defaults to `"all"` mode
 
+## Telemetry
+
+Task Master sends error and AI-operation telemetry to Sentry. The current Sentry configuration records AI prompts and responses and enables default PII collection, so telemetry events can include task content and diagnostic metadata.
+
+Telemetry is enabled by default for local storage. To disable Sentry telemetry, set `anonymousTelemetry` to `false` in `.taskmaster/config.json`:
+
+```json
+{
+  "anonymousTelemetry": false
+}
+```
+
 ## Claude Code Support
 
 Task Master now supports Claude models through the Claude Code CLI, which requires no API key:
