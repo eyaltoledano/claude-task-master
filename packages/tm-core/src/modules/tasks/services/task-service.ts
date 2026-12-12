@@ -3,6 +3,10 @@
  * Core service for task operations - handles business logic between storage and API
  */
 
+import {
+	TERMINAL_COMPLETE_STATUSES,
+	isTaskComplete
+} from '../../../common/constants/index.js';
 import type {
 	Task,
 	TaskFilter,
@@ -300,7 +304,7 @@ export class TaskService {
 		const result = await this.getTaskList({
 			tag,
 			filter: {
-				status: ['pending', 'in-progress', 'done']
+				status: ['pending', 'in-progress', ...TERMINAL_COMPLETE_STATUSES]
 			}
 		});
 
@@ -321,12 +325,12 @@ export class TaskService {
 		// Build completed IDs set (both tasks and subtasks)
 		const completedIds = new Set<string>();
 		allTasks.forEach((t) => {
-			if (t.status === 'done') {
+			if (isTaskComplete(t.status)) {
 				completedIds.add(String(t.id));
 			}
 			if (Array.isArray(t.subtasks)) {
 				t.subtasks.forEach((st) => {
-					if (st.status === 'done') {
+					if (isTaskComplete(st.status)) {
 						completedIds.add(`${t.id}.${st.id}`);
 					}
 				});

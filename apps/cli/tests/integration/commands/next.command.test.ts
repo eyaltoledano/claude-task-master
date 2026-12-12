@@ -10,7 +10,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createTask, createTasksFile } from '@tm/core/testing';
+import { createSubtask, createTask, createTasksFile } from '@tm/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCliBinPath } from '../../helpers/test-utils.js';
 
@@ -141,6 +141,57 @@ describe('next command', () => {
 		const hasIndependent = output.includes('Independent Task');
 		expect(hasFoundation || hasIndependent).toBe(true);
 		expect(output).not.toContain('Blocked Task');
+	});
+
+	it('should return a task whose prerequisite is cancelled', () => {
+		writeTasks(
+			createTasksFile({
+				tasks: [
+					createTask({ id: 1, title: 'Prerequisite', status: 'cancelled' }),
+					createTask({
+						id: 2,
+						title: 'Unblocked Task',
+						dependencies: ['1']
+					})
+				]
+			})
+		);
+
+		const { output, exitCode } = runNext();
+
+		expect(exitCode).toBe(0);
+		expect(output).toContain('Unblocked Task');
+	});
+
+	it('should return a subtask whose prerequisite is cancelled', () => {
+		writeTasks(
+			createTasksFile({
+				tasks: [
+					createTask({
+						id: 1,
+						title: 'Parent Task',
+						status: 'in-progress',
+						subtasks: [
+							createSubtask({
+								id: 1,
+								title: 'Cancelled Prerequisite',
+								status: 'cancelled'
+							}),
+							createSubtask({
+								id: 2,
+								title: 'Unblocked Subtask',
+								dependencies: ['1']
+							})
+						]
+					})
+				]
+			})
+		);
+
+		const { output, exitCode } = runNext();
+
+		expect(exitCode).toBe(0);
+		expect(output).toContain('Next Task: #1.2 - Unblocked Subtask');
 	});
 
 	it('should handle complex dependency chain', () => {
