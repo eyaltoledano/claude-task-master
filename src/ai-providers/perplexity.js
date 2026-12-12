@@ -33,9 +33,21 @@ export class PerplexityAIProvider extends BaseAIProvider {
 			const { apiKey, baseURL } = params;
 			const fetchImpl = this.createProxyFetch();
 
+			const resolvedBaseURL = baseURL || 'https://api.perplexity.ai';
+			let isPerplexityHost = false;
+			try {
+				isPerplexityHost =
+					new URL(resolvedBaseURL).hostname.toLowerCase() === 'api.perplexity.ai';
+			} catch {
+				isPerplexityHost = false;
+			}
+
 			return createPerplexity({
 				apiKey,
-				baseURL: baseURL || 'https://api.perplexity.ai',
+				baseURL: resolvedBaseURL,
+				...(isPerplexityHost && {
+					headers: { 'X-Pplx-Integration': 'claude-task-master' }
+				}),
 				...(fetchImpl && { fetch: fetchImpl })
 			});
 		} catch (error) {
