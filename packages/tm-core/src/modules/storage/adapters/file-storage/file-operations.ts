@@ -110,11 +110,12 @@ export class FileOperations {
 	 * Uses steno for atomic writes and proper-lockfile for cross-process safety.
 	 * Re-reads file inside lock to prevent lost updates from stale snapshots.
 	 * @param filePath - Path to the JSON file
-	 * @param modifier - Function that receives current data and returns modified data
+	 * @param modifier - Function that receives current data and returns modified data,
+	 *   or undefined to leave the file untouched
 	 */
 	async modifyJson<T = any>(
 		filePath: string,
-		modifier: (currentData: T) => T | Promise<T>
+		modifier: (currentData: T) => T | undefined | Promise<T | undefined>
 	): Promise<void> {
 		// Ensure file exists for locking (proper-lockfile requires this)
 		await this.ensureFileExists(filePath);
@@ -156,6 +157,9 @@ export class FileOperations {
 
 			// Apply modification
 			const newData = await modifier(currentData);
+			if (newData === undefined) {
+				return;
+			}
 
 			// Write atomically using steno (same pattern as workflow-state-manager)
 			const content = JSON.stringify(newData, null, 2);
