@@ -24,6 +24,7 @@ import type {
 	TaskStatus
 } from '../../../../common/types/index.js';
 import { ComplexityReportManager } from '../../../reports/managers/complexity-report-manager.js';
+import type { ComplexityReport } from '../../../reports/types.js';
 import { FileOperations } from './file-operations.js';
 import { FormatHandler } from './format-handler.js';
 import { PathResolver } from './path-resolver.js';
@@ -230,6 +231,59 @@ export class FileStorage implements IStorage {
 		// Ensure directory exists
 		await this.fileOps.ensureDir(this.pathResolver.getTasksDir());
 
+		await this.fileOps.modifyJson(filePath, (existingData: any) =>
+			this.replaceTagTasks(existingData, tasks, resolvedTag)
+		);
+	}
+
+	/**
+	 * Read-modify-write the tasks of one tag under a single file lock.
+	 *
+	 * The tasks passed to the modifier are read INSIDE the lock, so changes made
+	 * by another process between a separate load and save cannot be overwritten.
+	 * An empty tasks file counts as one without tasks, as in saveTasks.
+	 *
+	 * @param tag - Tag to modify (defaults to master)
+	 * @param modifier - Receives the current tasks and returns the tasks to save,
+	 *   or undefined to leave the file untouched. An error thrown here also leaves
+	 *   the file untouched.
+	 */
+	private async modifyTasks(
+		tag: string | undefined,
+		modifier: (tasks: Task[]) => Task[] | undefined
+	): Promise<void> {
+		const filePath = this.pathResolver.getTasksPath();
+		const resolvedTag = tag || 'master';
+
+		// Locking creates the file. Let "not found" errors surface before that.
+		if (!(await this.fileOps.exists(filePath)) && !modifier([])) {
+			return;
+		}
+
+		// Read the report before taking the lock: a slow read must not hold up
+		// other writers
+		const report = await this.complexityManager.loadReport(resolvedTag);
+
+		await this.fileOps.modifyJson(filePath, (existingData: any) => {
+			const currentTasks = this.addComplexity(
+				this.formatHandler.extractTasks(existingData, resolvedTag),
+				report
+			);
+			const updatedTasks = modifier(currentTasks);
+			return updatedTasks
+				? this.replaceTagTasks(existingData, updatedTasks, resolvedTag)
+				: undefined;
+		});
+	}
+
+	/**
+	 * Build the file content with the tasks of one tag replaced
+	 */
+	private replaceTagTasks(
+		existingData: any,
+		tasks: Task[],
+		resolvedTag: string
+	): any {
 		// Create metadata for this tag
 		const metadata: TaskMetadata = {
 			version: '1.0.0',
@@ -242,44 +296,41 @@ export class FileStorage implements IStorage {
 		// Normalize tasks
 		const normalizedTasks = this.normalizeTaskIds(tasks);
 
-		// Use modifyJson for atomic read-modify-write
-		await this.fileOps.modifyJson(filePath, (existingData: any) => {
-			// Update the specific tag in the existing data structure
-			if (
-				this.formatHandler.detectFormat(existingData) === 'legacy' ||
-				Object.keys(existingData).some(
-					(key) => key !== 'tasks' && key !== 'metadata'
-				)
-			) {
-				// Legacy format - update/add the tag
-				existingData[resolvedTag] = {
-					tasks: normalizedTasks,
-					metadata
-				};
-				return existingData;
-			} else if (resolvedTag === 'master') {
-				// Standard format for master tag
-				return {
-					tasks: normalizedTasks,
-					metadata
-				};
-			} else {
-				// Convert to legacy format when adding non-master tags
-				const masterTasks = existingData.tasks || [];
-				const masterMetadata = existingData.metadata || metadata;
+		// Update the specific tag in the existing data structure
+		if (
+			this.formatHandler.detectFormat(existingData) === 'legacy' ||
+			Object.keys(existingData).some(
+				(key) => key !== 'tasks' && key !== 'metadata'
+			)
+		) {
+			// Legacy format - update/add the tag
+			existingData[resolvedTag] = {
+				tasks: normalizedTasks,
+				metadata
+			};
+			return existingData;
+		} else if (resolvedTag === 'master') {
+			// Standard format for master tag
+			return {
+				tasks: normalizedTasks,
+				metadata
+			};
+		} else {
+			// Convert to legacy format when adding non-master tags
+			const masterTasks = existingData.tasks || [];
+			const masterMetadata = existingData.metadata || metadata;
 
-				return {
-					master: {
-						tasks: masterTasks,
-						metadata: masterMetadata
-					},
-					[resolvedTag]: {
-						tasks: normalizedTasks,
-						metadata
-					}
-				};
-			}
-		});
+			return {
+				master: {
+					tasks: masterTasks,
+					metadata: masterMetadata
+				},
+				[resolvedTag]: {
+					tasks: normalizedTasks,
+					metadata
+				}
+			};
+		}
 	}
 
 	/**
@@ -346,17 +397,17 @@ export class FileStorage implements IStorage {
 	 * Save metadata (stored with tasks)
 	 */
 	async saveMetadata(_metadata: TaskMetadata, tag?: string): Promise<void> {
-		const tasks = await this.loadTasks(tag);
-		await this.saveTasks(tasks, tag);
+		await this.modifyTasks(tag, (tasks) => tasks);
 	}
 
 	/**
 	 * Append tasks to existing storage
 	 */
 	async appendTasks(tasks: Task[], tag?: string): Promise<void> {
-		const existingTasks = await this.loadTasks(tag);
-		const allTasks = [...existingTasks, ...tasks];
-		await this.saveTasks(allTasks, tag);
+		await this.modifyTasks(tag, (existingTasks) => [
+			...existingTasks,
+			...tasks
+		]);
 	}
 
 	/**
@@ -367,47 +418,48 @@ export class FileStorage implements IStorage {
 		updates: Partial<Task>,
 		tag?: string
 	): Promise<void> {
-		const tasks = await this.loadTasks(tag);
-		const taskIndex = tasks.findIndex((t) => String(t.id) === String(taskId));
+		await this.modifyTasks(tag, (tasks) => {
+			const taskIndex = tasks.findIndex((t) => String(t.id) === String(taskId));
 
-		if (taskIndex === -1) {
-			throw new Error(`Task ${taskId} not found`);
-		}
+			if (taskIndex === -1) {
+				throw new Error(`Task ${taskId} not found`);
+			}
 
-		const existingTask = tasks[taskIndex];
+			const existingTask = tasks[taskIndex];
 
-		// Preserve subtask metadata when subtasks are updated
-		// AI operations don't include metadata in returned subtasks
-		let mergedSubtasks = updates.subtasks;
-		if (updates.subtasks && existingTask.subtasks) {
-			mergedSubtasks = updates.subtasks.map((updatedSubtask) => {
-				// Type-coerce IDs for comparison; fall back to title match if IDs don't match
-				const originalSubtask = existingTask.subtasks?.find(
-					(st) =>
-						String(st.id) === String(updatedSubtask.id) ||
-						(updatedSubtask.title && st.title === updatedSubtask.title)
-				);
-				// Merge metadata: preserve original and add/override with new
-				if (originalSubtask?.metadata || updatedSubtask.metadata) {
-					return {
-						...updatedSubtask,
-						metadata: {
-							...(originalSubtask?.metadata || {}),
-							...(updatedSubtask.metadata || {})
-						}
-					};
-				}
-				return updatedSubtask;
-			});
-		}
+			// Preserve subtask metadata when subtasks are updated
+			// AI operations don't include metadata in returned subtasks
+			let mergedSubtasks = updates.subtasks;
+			if (updates.subtasks && existingTask.subtasks) {
+				mergedSubtasks = updates.subtasks.map((updatedSubtask) => {
+					// Type-coerce IDs for comparison; fall back to title match if IDs don't match
+					const originalSubtask = existingTask.subtasks?.find(
+						(st) =>
+							String(st.id) === String(updatedSubtask.id) ||
+							(updatedSubtask.title && st.title === updatedSubtask.title)
+					);
+					// Merge metadata: preserve original and add/override with new
+					if (originalSubtask?.metadata || updatedSubtask.metadata) {
+						return {
+							...updatedSubtask,
+							metadata: {
+								...(originalSubtask?.metadata || {}),
+								...(updatedSubtask.metadata || {})
+							}
+						};
+					}
+					return updatedSubtask;
+				});
+			}
 
-		tasks[taskIndex] = {
-			...existingTask,
-			...updates,
-			...(mergedSubtasks && { subtasks: mergedSubtasks }),
-			id: String(taskId) // Keep consistent with normalizeTaskIds
-		};
-		await this.saveTasks(tasks, tag);
+			tasks[taskIndex] = {
+				...existingTask,
+				...updates,
+				...(mergedSubtasks && { subtasks: mergedSubtasks }),
+				id: String(taskId) // Keep consistent with normalizeTaskIds
+			};
+			return tasks;
+		});
 	}
 
 	/**
@@ -454,14 +506,29 @@ export class FileStorage implements IStorage {
 		newStatus: TaskStatus,
 		tag?: string
 	): Promise<UpdateStatusResult> {
-		const tasks = await this.loadTasks(tag);
+		let result!: UpdateStatusResult;
 
-		// Check if this is a subtask (contains a dot)
-		if (taskId.includes('.')) {
-			return this.updateSubtaskStatusInFile(tasks, taskId, newStatus, tag);
-		}
+		await this.modifyTasks(tag, (tasks) => {
+			// Check if this is a subtask (contains a dot)
+			result = taskId.includes('.')
+				? this.applySubtaskStatus(tasks, taskId, newStatus)
+				: this.applyTaskStatus(tasks, taskId, newStatus);
 
-		// Handle regular task update
+			// Nothing to write if the status is already set
+			return result.oldStatus === newStatus ? undefined : tasks;
+		});
+
+		return result;
+	}
+
+	/**
+	 * Set the status of a top-level task in the given task list
+	 */
+	private applyTaskStatus(
+		tasks: Task[],
+		taskId: string,
+		newStatus: TaskStatus
+	): UpdateStatusResult {
 		const taskIndex = tasks.findIndex((t) => String(t.id) === String(taskId));
 
 		if (taskIndex === -1) {
@@ -484,8 +551,6 @@ export class FileStorage implements IStorage {
 			updatedAt: new Date().toISOString()
 		};
 
-		await this.saveTasks(tasks, tag);
-
 		return {
 			success: true,
 			oldStatus,
@@ -495,14 +560,13 @@ export class FileStorage implements IStorage {
 	}
 
 	/**
-	 * Update subtask status within file storage - handles parent status auto-adjustment
+	 * Set the status of a subtask in the given task list - handles parent status auto-adjustment
 	 */
-	private async updateSubtaskStatusInFile(
+	private applySubtaskStatus(
 		tasks: Task[],
 		subtaskId: string,
-		newStatus: TaskStatus,
-		tag?: string
-	): Promise<UpdateStatusResult> {
+		newStatus: TaskStatus
+	): UpdateStatusResult {
 		// Parse the subtask ID to get parent ID and subtask ID
 		const parts = subtaskId.split('.');
 		if (parts.length !== 2) {
@@ -589,8 +653,6 @@ export class FileStorage implements IStorage {
 			updatedAt: now
 		};
 
-		await this.saveTasks(tasks, tag);
-
 		return {
 			success: true,
 			oldStatus,
@@ -603,14 +665,17 @@ export class FileStorage implements IStorage {
 	 * Delete a task
 	 */
 	async deleteTask(taskId: string, tag?: string): Promise<void> {
-		const tasks = await this.loadTasks(tag);
-		const filteredTasks = tasks.filter((t) => String(t.id) !== String(taskId));
+		await this.modifyTasks(tag, (tasks) => {
+			const filteredTasks = tasks.filter(
+				(t) => String(t.id) !== String(taskId)
+			);
 
-		if (filteredTasks.length === tasks.length) {
-			throw new Error(`Task ${taskId} not found`);
-		}
+			if (filteredTasks.length === tasks.length) {
+				throw new Error(`Task ${taskId} not found`);
+			}
 
-		await this.saveTasks(filteredTasks, tag);
+			return filteredTasks;
+		});
 	}
 
 	/**
@@ -1044,13 +1109,23 @@ export class FileStorage implements IStorage {
 		tasks: Task[],
 		tag: string
 	): Promise<Task[]> {
-		// Get all task IDs for bulk lookup
-		const taskIds = tasks.map((t) => t.id);
+		return this.addComplexity(
+			tasks,
+			await this.complexityManager.loadReport(tag)
+		);
+	}
 
-		// Load complexity data for all tasks at once (more efficient)
-		const complexityMap = await this.complexityManager.getComplexityForTasks(
-			taskIds,
-			tag
+	/**
+	 * Merge the complexity data of a loaded report into tasks
+	 */
+	private addComplexity(
+		tasks: Task[],
+		report: ComplexityReport | null
+	): Task[] {
+		// Get the data of all tasks at once (more efficient)
+		const complexityMap = this.complexityManager.pickComplexity(
+			report,
+			tasks.map((t) => t.id)
 		);
 
 		// If no complexity data found, return tasks as-is
