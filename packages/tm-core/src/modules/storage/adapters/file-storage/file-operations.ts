@@ -111,7 +111,8 @@ export class FileOperations {
 	 * Re-reads file inside lock to prevent lost updates from stale snapshots.
 	 * @param filePath - Path to the JSON file
 	 * @param modifier - Function that receives current data and returns modified data,
-	 *   or undefined to leave the file untouched
+	 *   or undefined to leave an existing file unchanged. A missing file is created
+	 *   as `{}` before the modifier runs, also when it returns undefined.
 	 */
 	async modifyJson<T = any>(
 		filePath: string,

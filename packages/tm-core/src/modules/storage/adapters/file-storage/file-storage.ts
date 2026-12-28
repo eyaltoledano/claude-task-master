@@ -24,6 +24,7 @@ import type {
 	TaskStatus
 } from '../../../../common/types/index.js';
 import { ComplexityReportManager } from '../../../reports/managers/complexity-report-manager.js';
+import type { ComplexityReport } from '../../../reports/types.js';
 import { FileOperations } from './file-operations.js';
 import { FormatHandler } from './format-handler.js';
 import { PathResolver } from './path-resolver.js';
@@ -240,6 +241,7 @@ export class FileStorage implements IStorage {
 	 *
 	 * The tasks passed to the modifier are read INSIDE the lock, so changes made
 	 * by another process between a separate load and save cannot be overwritten.
+	 * An empty tasks file counts as one without tasks, as in saveTasks.
 	 *
 	 * @param tag - Tag to modify (defaults to master)
 	 * @param modifier - Receives the current tasks and returns the tasks to save,
@@ -258,10 +260,14 @@ export class FileStorage implements IStorage {
 			return;
 		}
 
-		await this.fileOps.modifyJson(filePath, async (existingData: any) => {
-			const currentTasks = await this.enrichTasksWithComplexity(
+		// Read the report before taking the lock: a slow read must not hold up
+		// other writers
+		const report = await this.complexityManager.loadReport(resolvedTag);
+
+		await this.fileOps.modifyJson(filePath, (existingData: any) => {
+			const currentTasks = this.addComplexity(
 				this.formatHandler.extractTasks(existingData, resolvedTag),
-				resolvedTag
+				report
 			);
 			const updatedTasks = modifier(currentTasks);
 			return updatedTasks
@@ -1103,13 +1109,23 @@ export class FileStorage implements IStorage {
 		tasks: Task[],
 		tag: string
 	): Promise<Task[]> {
-		// Get all task IDs for bulk lookup
-		const taskIds = tasks.map((t) => t.id);
+		return this.addComplexity(
+			tasks,
+			await this.complexityManager.loadReport(tag)
+		);
+	}
 
-		// Load complexity data for all tasks at once (more efficient)
-		const complexityMap = await this.complexityManager.getComplexityForTasks(
-			taskIds,
-			tag
+	/**
+	 * Merge the complexity data of a loaded report into tasks
+	 */
+	private addComplexity(
+		tasks: Task[],
+		report: ComplexityReport | null
+	): Task[] {
+		// Get the data of all tasks at once (more efficient)
+		const complexityMap = this.complexityManager.pickComplexity(
+			report,
+			tasks.map((t) => t.id)
 		);
 
 		// If no complexity data found, return tasks as-is

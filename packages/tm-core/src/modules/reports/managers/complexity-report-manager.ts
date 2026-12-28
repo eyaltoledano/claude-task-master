@@ -127,8 +127,17 @@ export class ComplexityReportManager {
 		taskIds: (string | number)[],
 		tag?: string
 	): Promise<Map<string, TaskComplexityData>> {
+		return this.pickComplexity(await this.loadReport(tag), taskIds);
+	}
+
+	/**
+	 * Pick the complexity data of the given tasks from a loaded report
+	 */
+	pickComplexity(
+		report: ComplexityReport | null,
+		taskIds: (string | number)[]
+	): Map<string, TaskComplexityData> {
 		const result = new Map<string, TaskComplexityData>();
-		const report = await this.loadReport(tag);
 
 		if (!report) {
 			return result;

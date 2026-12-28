@@ -6,8 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '../../../../common/types/index.js';
+import { ComplexityReportManager } from '../../../reports/managers/complexity-report-manager.js';
 import { FileStorage } from './file-storage.js';
 
 const createTask = (id: string, subtasks: unknown[] = []): Task =>
@@ -42,6 +43,7 @@ describe('FileStorage concurrent changes', () => {
 	});
 
 	afterEach(async () => {
+		vi.restoreAllMocks();
 		await Promise.all(storages.map((storage) => storage.close()));
 		fs.rmSync(projectPath, { recursive: true, force: true });
 	});
@@ -72,6 +74,32 @@ describe('FileStorage concurrent changes', () => {
 		const tasks = await storages[0].loadTasks();
 		expect(tasks.map((task) => task.id)).toEqual(['1', '2', '4']);
 		expect(tasks[0].title).toBe('Renamed');
+	});
+
+	it('does not hold up other writers while a complexity report is read', async () => {
+		let finishReading!: () => void;
+		vi.spyOn(
+			ComplexityReportManager.prototype,
+			'loadReport'
+		).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					finishReading = () => resolve(null);
+				})
+		);
+
+		const slow = storages[0].updateTaskStatus('2', 'done');
+		await vi.waitFor(() => expect(finishReading).toBeDefined());
+		await storages[1].updateTaskStatus('3', 'done');
+		finishReading();
+		await slow;
+
+		const tasks = await storages[0].loadTasks();
+		expect(tasks.map((task) => task.status)).toEqual([
+			'pending',
+			'done',
+			'done'
+		]);
 	});
 
 	it('does not rewrite the file when the status is already set', async () => {
