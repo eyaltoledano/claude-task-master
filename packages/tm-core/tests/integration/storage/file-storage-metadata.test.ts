@@ -469,4 +469,62 @@ describe('FileStorage Metadata Preservation - Integration Tests', () => {
 			});
 		});
 	});
+
+	describe('tag metadata', () => {
+		const tagMetadata = {
+			created: '2026-01-10T10:00:00.000Z',
+			description: 'Main work',
+			dependsOn: ['setup']
+		};
+
+		it.each([
+			[
+				'tagged file',
+				{ master: { tasks: [createTask('1')], metadata: tagMetadata } },
+				(data: any) => data.master.metadata
+			],
+			[
+				'single-tag file',
+				{ tasks: [createTask('1')], metadata: tagMetadata },
+				(data: any) => data.metadata
+			]
+		])(
+			'should keep created, description and dependsOn on a status change in a %s',
+			async (_, content, metadataOf) => {
+				const filePath = path.join(
+					tempDir,
+					'.taskmaster',
+					'tasks',
+					'tasks.json'
+				);
+				fs.writeFileSync(filePath, JSON.stringify(content));
+
+				await storage.updateTaskStatus('1', 'done', 'master');
+
+				const saved = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+				expect(metadataOf(saved)).toMatchObject({
+					...tagMetadata,
+					taskCount: 1,
+					completedCount: 1
+				});
+			}
+		);
+
+		it('should write the counters of a tag that has no metadata', async () => {
+			const filePath = path.join(tempDir, '.taskmaster', 'tasks', 'tasks.json');
+			fs.writeFileSync(
+				filePath,
+				JSON.stringify({ master: { tasks: [createTask('1')] } })
+			);
+
+			await storage.updateTaskStatus('1', 'done', 'master');
+
+			const saved = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+			expect(saved.master.metadata).toMatchObject({
+				taskCount: 1,
+				completedCount: 1,
+				lastModified: expect.any(String)
+			});
+		});
+	});
 });
