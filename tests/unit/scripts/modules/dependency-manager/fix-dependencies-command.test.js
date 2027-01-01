@@ -171,23 +171,25 @@ describe('fixDependenciesCommand tag preservation', () => {
 		expect(mockProcessExit).not.toHaveBeenCalled();
 	});
 
-	it('handles early exit when no valid tasks found', async () => {
+	it('throws when no valid tasks found', async () => {
 		const tasksPath = '/mock/tasks.json';
 
-		// Mock invalid data to trigger early exit
+		// Mock invalid data
 		readJSON.mockReturnValue(null);
 
-		await fixDependenciesCommand(tasksPath, {
-			context: { projectRoot: '/mock', tag: 'master' }
-		});
+		await expect(
+			fixDependenciesCommand(tasksPath, {
+				context: { projectRoot: '/mock', tag: 'master' }
+			})
+		).rejects.toThrow('No valid tasks found');
 
 		// Verify readJSON was called
 		expect(readJSON).toHaveBeenCalled();
 
-		// Verify writeJSON was NOT called (early exit)
+		// Verify writeJSON was NOT called
 		expect(writeJSON).not.toHaveBeenCalled();
 
-		// Verify process.exit WAS called due to invalid data
-		expect(mockProcessExit).toHaveBeenCalledWith(1);
+		// Verify process.exit was NOT called: it would stop the MCP server too
+		expect(mockProcessExit).not.toHaveBeenCalled();
 	});
 });
