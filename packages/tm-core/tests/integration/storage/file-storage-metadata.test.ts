@@ -509,5 +509,22 @@ describe('FileStorage Metadata Preservation - Integration Tests', () => {
 				});
 			}
 		);
+
+		it('should write the counters of a tag that has no metadata', async () => {
+			const filePath = path.join(tempDir, '.taskmaster', 'tasks', 'tasks.json');
+			fs.writeFileSync(
+				filePath,
+				JSON.stringify({ master: { tasks: [createTask('1')] } })
+			);
+
+			await storage.updateTaskStatus('1', 'done', 'master');
+
+			const saved = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+			expect(saved.master.metadata).toMatchObject({
+				taskCount: 1,
+				completedCount: 1,
+				lastModified: expect.any(String)
+			});
+		});
 	});
 });
