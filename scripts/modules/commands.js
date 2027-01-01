@@ -2631,15 +2631,20 @@ ${result.result}
 				? dependencyId
 				: parseInt(dependencyId, 10);
 
-			await addDependency(
-				taskMaster.getTasksPath(),
-				formattedTaskId,
-				formattedDependencyId,
-				{
-					projectRoot: taskMaster.getProjectRoot(),
-					tag
-				}
-			);
+			try {
+				await addDependency(
+					taskMaster.getTasksPath(),
+					formattedTaskId,
+					formattedDependencyId,
+					{
+						projectRoot: taskMaster.getProjectRoot(),
+						tag
+					}
+				);
+			} catch (error) {
+				log('error', error.message);
+				process.exit(1);
+			}
 		});
 
 	// remove-dependency command
@@ -2688,15 +2693,20 @@ ${result.result}
 				? dependencyId
 				: parseInt(dependencyId, 10);
 
-			await removeDependency(
-				taskMaster.getTasksPath(),
-				formattedTaskId,
-				formattedDependencyId,
-				{
-					projectRoot: taskMaster.getProjectRoot(),
-					tag
-				}
-			);
+			try {
+				await removeDependency(
+					taskMaster.getTasksPath(),
+					formattedTaskId,
+					formattedDependencyId,
+					{
+						projectRoot: taskMaster.getProjectRoot(),
+						tag
+					}
+				);
+			} catch (error) {
+				log('error', error.message);
+				process.exit(1);
+			}
 		});
 
 	// validate-dependencies command
@@ -2726,9 +2736,14 @@ ${result.result}
 			// Show current tag context
 			await displayCurrentTagIndicator(tag);
 
-			await validateDependenciesCommand(taskMaster.getTasksPath(), {
-				context: { projectRoot: taskMaster.getProjectRoot(), tag }
-			});
+			try {
+				await validateDependenciesCommand(taskMaster.getTasksPath(), {
+					context: { projectRoot: taskMaster.getProjectRoot(), tag }
+				});
+			} catch (error) {
+				log('error', error.message);
+				process.exit(1);
+			}
 		});
 
 	// fix-dependencies command
@@ -2756,9 +2771,14 @@ ${result.result}
 			// Show current tag context
 			await displayCurrentTagIndicator(tag);
 
-			await fixDependenciesCommand(taskMaster.getTasksPath(), {
-				context: { projectRoot: taskMaster.getProjectRoot(), tag }
-			});
+			try {
+				await fixDependenciesCommand(taskMaster.getTasksPath(), {
+					context: { projectRoot: taskMaster.getProjectRoot(), tag }
+				});
+			} catch (error) {
+				log('error', error.message);
+				process.exit(1);
+			}
 		});
 
 	// complexity-report command

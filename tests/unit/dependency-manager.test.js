@@ -1127,19 +1127,12 @@ describe('Dependency Manager Module', () => {
 				'../../scripts/modules/dependency-manager.js'
 			);
 
-			const exitError = new Error('process.exit invoked');
-			process.exit.mockImplementation(() => {
-				throw exitError;
-			});
-
 			await expect(
 				addDependency(TEST_TASKS_PATH, '2.2', 99, { projectRoot: '/test' })
-			).rejects.toBe(exitError);
+			).rejects.toThrow('99 does not exist');
 
-			expect(process.exit).toHaveBeenCalledWith(1);
+			expect(process.exit).not.toHaveBeenCalled();
 			expect(mockWriteJSON).not.toHaveBeenCalled();
-			// Verify that an error was reported to the user
-			expect(mockLog).toHaveBeenCalled();
 		});
 
 		test('should remove top-level task dependency from a subtask', async () => {

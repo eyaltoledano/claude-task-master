@@ -56,8 +56,7 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 
 	const data = readJSON(tasksPath, context.projectRoot, context.tag);
 	if (!data || !data.tasks) {
-		log('error', 'No valid tasks found in tasks.json');
-		process.exit(1);
+		throw new Error('No valid tasks found in tasks.json');
 	}
 
 	// Format the task and dependency IDs correctly
@@ -70,11 +69,9 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 
 	// Check if the dependency task or subtask actually exists
 	if (!taskExists(data.tasks, formattedDependencyId)) {
-		log(
-			'error',
+		throw new Error(
 			`Dependency target ${formattedDependencyId} does not exist in tasks.json`
 		);
-		process.exit(1);
 	}
 
 	// Find the task to update
@@ -89,29 +86,25 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 		const parentTask = data.tasks.find((t) => t.id === parentId);
 
 		if (!parentTask) {
-			log('error', `Parent task ${parentId} not found.`);
-			process.exit(1);
+			throw new Error(`Parent task ${parentId} not found.`);
 		}
 
 		if (!parentTask.subtasks) {
-			log('error', `Parent task ${parentId} has no subtasks.`);
-			process.exit(1);
+			throw new Error(`Parent task ${parentId} has no subtasks.`);
 		}
 
 		targetTask = parentTask.subtasks.find((s) => s.id === subtaskId);
 		isSubtask = true;
 
 		if (!targetTask) {
-			log('error', `Subtask ${formattedTaskId} not found.`);
-			process.exit(1);
+			throw new Error(`Subtask ${formattedTaskId} not found.`);
 		}
 	} else {
 		// Regular task (not a subtask)
 		targetTask = data.tasks.find((t) => t.id === formattedTaskId);
 
 		if (!targetTask) {
-			log('error', `Task ${formattedTaskId} not found.`);
-			process.exit(1);
+			throw new Error(`Task ${formattedTaskId} not found.`);
 		}
 	}
 
@@ -136,8 +129,7 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 
 	// Check if the task is trying to depend on itself - compare full IDs (including subtask parts)
 	if (String(formattedTaskId) === String(formattedDependencyId)) {
-		log('error', `Task ${formattedTaskId} cannot depend on itself.`);
-		process.exit(1);
+		throw new Error(`Task ${formattedTaskId} cannot depend on itself.`);
 	}
 
 	// For subtasks of the same parent, we need to make sure we're not treating it as a self-dependency
@@ -168,8 +160,7 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 	}
 
 	if (isSelfDependency) {
-		log('error', `Subtask ${formattedTaskId} cannot depend on itself.`);
-		process.exit(1);
+		throw new Error(`Subtask ${formattedTaskId} cannot depend on itself.`);
 	}
 
 	// Check for circular dependencies
@@ -223,11 +214,9 @@ async function addDependency(tasksPath, taskId, dependencyId, context = {}) {
 
 		log('info', 'Task files regenerated with updated dependencies.');
 	} else {
-		log(
-			'error',
+		throw new Error(
 			`Cannot add dependency ${formattedDependencyId} to task ${formattedTaskId} as it would create a circular dependency.`
 		);
-		process.exit(1);
 	}
 }
 
@@ -246,8 +235,7 @@ async function removeDependency(tasksPath, taskId, dependencyId, context = {}) {
 	// Read tasks file
 	const data = readJSON(tasksPath, context.projectRoot, context.tag);
 	if (!data || !data.tasks) {
-		log('error', 'No valid tasks found.');
-		process.exit(1);
+		throw new Error('No valid tasks found.');
 	}
 
 	// Format the task and dependency IDs correctly
@@ -270,29 +258,25 @@ async function removeDependency(tasksPath, taskId, dependencyId, context = {}) {
 		const parentTask = data.tasks.find((t) => t.id === parentId);
 
 		if (!parentTask) {
-			log('error', `Parent task ${parentId} not found.`);
-			process.exit(1);
+			throw new Error(`Parent task ${parentId} not found.`);
 		}
 
 		if (!parentTask.subtasks) {
-			log('error', `Parent task ${parentId} has no subtasks.`);
-			process.exit(1);
+			throw new Error(`Parent task ${parentId} has no subtasks.`);
 		}
 
 		targetTask = parentTask.subtasks.find((s) => s.id === subtaskId);
 		isSubtask = true;
 
 		if (!targetTask) {
-			log('error', `Subtask ${formattedTaskId} not found.`);
-			process.exit(1);
+			throw new Error(`Subtask ${formattedTaskId} not found.`);
 		}
 	} else {
 		// Regular task (not a subtask)
 		targetTask = data.tasks.find((t) => t.id === formattedTaskId);
 
 		if (!targetTask) {
-			log('error', `Task ${formattedTaskId} not found.`);
-			process.exit(1);
+			throw new Error(`Task ${formattedTaskId} not found.`);
 		}
 	}
 
@@ -603,8 +587,7 @@ async function validateDependenciesCommand(tasksPath, options = {}) {
 	// Read tasks data
 	const data = readJSON(tasksPath, context.projectRoot, context.tag);
 	if (!data || !data.tasks) {
-		log('error', 'No valid tasks found in tasks.json');
-		process.exit(1);
+		throw new Error('No valid tasks found in tasks.json');
 	}
 
 	// Count of tasks and subtasks for reporting
@@ -683,8 +666,7 @@ async function validateDependenciesCommand(tasksPath, options = {}) {
 			}
 		}
 	} catch (error) {
-		log('error', 'Error validating dependencies:', error);
-		process.exit(1);
+		throw new Error(`Error validating dependencies: ${error.message}`);
 	}
 }
 
@@ -728,8 +710,7 @@ async function fixDependenciesCommand(tasksPath, options = {}) {
 		// Read tasks data
 		const data = readJSON(tasksPath, context.projectRoot, context.tag);
 		if (!data || !data.tasks) {
-			log('error', 'No valid tasks found in tasks.json');
-			process.exit(1);
+			throw new Error('No valid tasks found in tasks.json');
 		}
 
 		// Create a deep copy of the original data for comparison
@@ -1100,8 +1081,7 @@ async function fixDependenciesCommand(tasksPath, options = {}) {
 			}
 		}
 	} catch (error) {
-		log('error', 'Error in fix-dependencies command:', error);
-		process.exit(1);
+		throw new Error(`Error in fix-dependencies command: ${error.message}`);
 	}
 }
 
