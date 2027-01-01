@@ -49,7 +49,7 @@ export function initializeSentry(options = {}) {
 		const telemetryEnabled = getAnonymousTelemetryEnabled(options.projectRoot);
 
 		if (!telemetryEnabled) {
-			console.log(
+			console.error(
 				'✓ Anonymous telemetry disabled per user preference. ' +
 					'Set anonymousTelemetry: true in .taskmaster/config.json to re-enable.'
 			);
@@ -95,11 +95,11 @@ export function initializeSentry(options = {}) {
 
 		isInitialized = true;
 		if (process.env.SENTRY_DEBUG === 'true') {
-			console.log(`  DSN: ${dsn.substring(0, 40)}...`);
-			console.log(
+			console.error(`  DSN: ${dsn.substring(0, 40)}...`);
+			console.error(
 				`  Environment: ${options.environment || process.env.NODE_ENV || 'production'}`
 			);
-			console.log(`  Traces Sample Rate: ${options.tracesSampleRate ?? 1.0}`);
+			console.error(`  Traces Sample Rate: ${options.tracesSampleRate ?? 1.0}`);
 		}
 	} catch (error) {
 		console.error(`Failed to initialize telemetry: ${error.message}`);
@@ -123,7 +123,9 @@ export function initializeSentry(options = {}) {
 export function getAITelemetryConfig(functionId, metadata = {}) {
 	if (!isInitialized) {
 		if (process.env.SENTRY_DEBUG === 'true') {
-			console.log('⚠️  Sentry not initialized, telemetry config not available');
+			console.error(
+				'⚠️  Sentry not initialized, telemetry config not available'
+			);
 		}
 		return null;
 	}
@@ -155,7 +157,7 @@ export function getAITelemetryConfig(functionId, metadata = {}) {
 	}
 
 	if (process.env.SENTRY_DEBUG === 'true') {
-		console.log(
+		console.error(
 			'📊 Sentry telemetry config created:',
 			JSON.stringify(config, null, 2)
 		);
@@ -185,11 +187,11 @@ export async function flushSentry(timeout = 2000) {
 
 	try {
 		if (process.env.SENTRY_DEBUG === 'true') {
-			console.log('🔄 Flushing Sentry events...');
+			console.error('🔄 Flushing Sentry events...');
 		}
 		await Sentry.flush(timeout);
 		if (process.env.SENTRY_DEBUG === 'true') {
-			console.log('✓ Sentry events flushed successfully');
+			console.error('✓ Sentry events flushed successfully');
 		}
 		return true;
 	} catch (error) {
