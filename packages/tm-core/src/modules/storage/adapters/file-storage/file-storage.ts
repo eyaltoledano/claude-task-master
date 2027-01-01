@@ -251,17 +251,18 @@ export class FileStorage implements IStorage {
 					(key) => key !== 'tasks' && key !== 'metadata'
 				)
 			) {
-				// Legacy format - update/add the tag
+				// Legacy format - update/add the tag, keeping its other metadata
+				// (created, description, dependsOn)
 				existingData[resolvedTag] = {
 					tasks: normalizedTasks,
-					metadata
+					metadata: { ...existingData[resolvedTag]?.metadata, ...metadata }
 				};
 				return existingData;
 			} else if (resolvedTag === 'master') {
 				// Standard format for master tag
 				return {
 					tasks: normalizedTasks,
-					metadata
+					metadata: { ...existingData.metadata, ...metadata }
 				};
 			} else {
 				// Convert to legacy format when adding non-master tags
